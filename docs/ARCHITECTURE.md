@@ -53,8 +53,18 @@ redraw at most once per frame.
 | Sun position, sunrise/sunset | SunCalc (calculated locally, no network) | `core/sun.js` |
 | Hourly cloud cover | Open-Meteo forecast API (last 92 days + next 16) and archive API (older) | `core/weather.js` |
 | Street search | Nominatim, limited to the CBD | `ui/search.js` |
+| Satellite photos (optional) | Esri World Imagery via ArcGIS Location Platform | `map/basemap.js` |
 
-All are free and need no API keys.
+All are free. Only the satellite view needs a key (a free ArcGIS one). Without it, the app
+works the same, just with the flat map.
+
+## Map layers, bottom to top
+
+1. OpenFreeMap "positron" base map (its own flat buildings are hidden)
+2. `satellite`: Esri imagery, only visible in satellite mode
+3. `shade`: the shadow canvas
+4. `buildings-3d`: extruded buildings, paler and see-through in satellite mode
+5. The base map's labels
 
 ## How shadows are calculated
 
@@ -92,6 +102,7 @@ southwards), the same projection as the map and its tiles. See `lib/geo.js`.
 - Courtyards inside a building are treated as solid.
 - Cloud cover is per weather-model grid cell (roughly 10–25 km), not per street.
 - Times are shown in the viewer's time zone.
+- Satellite photos contain the shadows from when they were taken, which won't match the calculated ones.
 
 ## Adding something
 

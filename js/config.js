@@ -35,7 +35,26 @@ export const SOURCES = {
   geocoder: 'https://nominatim.openstreetmap.org/search'
 };
 
-export const STORAGE_KEYS = { view: 'sunshade:cbd', folded: 'sunshade:folded' };
+export const STORAGE_KEYS = {
+  view: 'sunshade:cbd',
+  folded: 'sunshade:folded',
+  basemap: 'sunshade:basemap',          // 'map' or 'satellite'
+  satelliteKey: 'sunshade:satkey'       // an ArcGIS key pasted into the app (this browser only)
+};
+
+/** Satellite photos: Esri World Imagery via ArcGIS Location Platform (free tier: 2 million tiles/month).
+ *  Put a key in `apiKey` to turn satellite on for everyone who visits the site, or leave it
+ *  empty and paste a key into the app, which keeps it in that browser only.
+ *  If you put a key here, restrict it to your site's address in the ArcGIS developer portal,
+ *  because anything in this file is public. */
+export const SATELLITE = {
+  apiKey: '',
+  tiles: 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token={key}',
+  maxzoom: 19,
+  attribution: 'Powered by <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a> | Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+  signUpUrl: 'https://location.arcgis.com/',
+  keyGuideUrl: 'https://developers.arcgis.com/documentation/security-and-authentication/api-key-authentication/tutorials/create-an-api-key/location-platform/'
+};
 
 export const COLORS = {
   sun: '#ffe7a3',

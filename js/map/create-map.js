@@ -59,16 +59,34 @@ export function prepareStyle(map) {
   return layers.find(l => l.type === 'symbol')?.id;
 }
 
+const HEIGHT = ['coalesce', ['get', 'render_height'], DEFAULT_BUILDING_HEIGHT];
+
+/** 3D building colours for each basemap. On satellite they're paler and see-through,
+ *  so the photo's streets and rooftops still show. */
+const BUILDING_LOOKS = {
+  map: {
+    'fill-extrusion-color': ['interpolate', ['linear'], HEIGHT, 0, '#f4efe6', 60, '#ece4d6', 200, '#e2d6c2'],
+    'fill-extrusion-opacity': 0.92
+  },
+  satellite: {
+    'fill-extrusion-color': ['interpolate', ['linear'], HEIGHT, 0, '#e9e4dc', 100, '#dcd6cc', 250, '#cfd3d8'],
+    'fill-extrusion-opacity': 0.72
+  }
+};
+
 export function addBuildingLayer(map, beforeId) {
-  const height = ['coalesce', ['get', 'render_height'], DEFAULT_BUILDING_HEIGHT];
   map.addLayer({
     id: 'buildings-3d', type: 'fill-extrusion',
     source: SOURCES.vectorSource, 'source-layer': SOURCES.buildingLayer, minzoom: 14,
     paint: {
-      'fill-extrusion-color': ['interpolate', ['linear'], height, 0, '#f4efe6', 60, '#ece4d6', 200, '#e2d6c2'],
-      'fill-extrusion-height': height,
-      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-      'fill-extrusion-opacity': 0.92
+      ...BUILDING_LOOKS.map,
+      'fill-extrusion-height': HEIGHT,
+      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]
     }
   }, beforeId);
+}
+
+/** Switch the 3D buildings between the 'map' and 'satellite' looks. */
+export function setBuildingLook(map, look) {
+  for (const [prop, value] of Object.entries(BUILDING_LOOKS[look])) map.setPaintProperty('buildings-3d', prop, value);
 }

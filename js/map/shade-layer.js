@@ -11,6 +11,7 @@ import { sunAt, shadowVector } from '../core/sun.js';
 import { cloudAt } from '../core/weather.js';
 import { buildings } from '../core/buildings.js';
 import { paintShadows } from '../core/shadows.js';
+import { isSatellite } from './basemap.js';
 
 const [[WEST, SOUTH], [EAST, NORTH]] = SHADE_BOUNDS;
 const X0 = mercX(WEST), X1 = mercX(EAST), Y0 = mercY(NORTH), Y1 = mercY(SOUTH);
@@ -56,7 +57,8 @@ export function createShadeLayer(map) {
 
     // Under heavy cloud there's little direct sun, so building shadows soften.
     const cloud = cloudAt(now) ?? 0;
-    const opacity = night ? 0.55 : 0.4 * (1 - 0.65 * Math.max(0, (cloud - 20) / 80));
+    const base = isSatellite() ? 0.5 : 0.4;             // photos are busier, so shadows need a bit more weight
+    const opacity = night ? 0.55 : base * (1 - 0.65 * Math.max(0, (cloud - 20) / 80));
     map.setPaintProperty('shade', 'raster-opacity', opacity);
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);

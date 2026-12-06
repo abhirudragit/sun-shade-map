@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="css/panel.css">
 <link rel="stylesheet" href="css/controls.css">
 <link rel="stylesheet" href="css/spot.css">
+<link rel="stylesheet" href="css/basemap.css">
 <link rel="stylesheet" href="css/error.css">
 
 <!-- Loaded first so it can report a failure in anything below. -->
@@ -77,6 +78,28 @@
   </section>
   <p class="tip" id="tip">Tap any spot on the map to see when it gets sun or shade today.</p>
 </aside>
+
+<!-- Satellite key dialog (js/map/basemap.js) -->
+<dialog class="satkey" id="satKey" aria-labelledby="satKeyTitle">
+  <form id="satKeyForm">
+    <h2 id="satKeyTitle">Satellite view needs a free key</h2>
+    <p>The photos come from Esri World Imagery. It's free for up to 2 million map tiles a month, but Esri needs a key to know who's using it.</p>
+    <ol>
+      <li><a id="satKeySignup" target="_blank" rel="noopener">Create a free ArcGIS Location Platform account</a>.</li>
+      <li><a id="satKeyGuide" target="_blank" rel="noopener">Create an API key</a> with the <b>Basemaps</b> privilege.</li>
+      <li>Paste it below. It's saved only in this browser.</li>
+    </ol>
+    <label for="satKeyInput">ArcGIS API key</label>
+    <input id="satKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="AAPK… or AAPT…">
+    <p class="satkey-msg" id="satKeyMsg" hidden role="alert"></p>
+    <div class="satkey-actions">
+      <button type="button" class="link" id="satKeyForget">Forget saved key</button>
+      <span></span>
+      <button type="button" class="pill" id="satKeyCancel">Cancel</button>
+      <button type="submit" class="pill primary">Use satellite</button>
+    </div>
+  </form>
+</dialog>
 
 <div class="err" id="err" hidden role="alert"></div>
 

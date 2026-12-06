@@ -9,6 +9,7 @@ import { collectBuildings } from './core/buildings.js';
 import { startWeather, ensureDayWeather } from './core/weather.js';
 import { createMap, prepareStyle, addBuildingLayer, saveView } from './map/create-map.js';
 import { createShadeLayer } from './map/shade-layer.js';
+import { initBasemap } from './map/basemap.js';
 import { updateLabels } from './ui/labels.js';
 import { updateWeatherLine } from './ui/weather-line.js';
 import { drawDial, rotateDial } from './ui/sun-dial.js';
@@ -48,6 +49,7 @@ map.on('load', () => {
   const beforeLabels = prepareStyle(map);
   shade.add(beforeLabels);
   addBuildingLayer(map, beforeLabels);
+  initBasemap(map);                  // Map / Satellite switch; imagery goes beneath the shadows
   requestRender();
 
   // Collect buildings only when the map is still, never during a pan or zoom.

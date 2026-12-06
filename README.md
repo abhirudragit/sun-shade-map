@@ -10,6 +10,7 @@ See which side of the street is sunny or shaded at any hour in Melbourne's CBD, 
 - Search popular CBD spots (Degraves St, Fed Square, State Library…) or any CBD street
 - Tap a spot to see when it gets sun or shade, and how many hours of sun to expect
 - Fold the panel away to give the map the whole screen
+- Switch between the map and **satellite photos** (needs a free ArcGIS key, see below)
 
 ## Run it locally
 
@@ -29,6 +30,21 @@ npm install
 npm test
 ```
 
+## Satellite view
+
+The **Satellite** button on the map shows Esri World Imagery under the shadows. Esri requires a
+free key (2 million map tiles a month at no cost):
+
+1. Create a free account at [location.arcgis.com](https://location.arcgis.com/).
+2. [Create an API key](https://developers.arcgis.com/documentation/security-and-authentication/api-key-authentication/tutorials/create-an-api-key/location-platform/) with the **Basemaps** privilege.
+3. Either paste it into the app (tap **Satellite**; right-click the button later to change it), which
+   keeps it in that browser only, **or** put it in `SATELLITE.apiKey` in `js/config.js` to turn
+   satellite on for everyone. Anything in this repo is public, so if you do that, restrict
+   the key to your site's address (`https://abhirudragit.github.io`) in the ArcGIS portal.
+
+Satellite photos have their own shadows from when they were taken, so the photo's shadows and the
+calculated shadows won't always line up.
+
 ## Project layout
 
 ```
@@ -38,6 +54,7 @@ css/
   panel.css              Control panel shell, fold/unfold, phone bottom sheet
   controls.css           Search, sun read-out, time slider, date, weather line, legend
   spot.css               Tapped-spot card, timeline, map pin
+  basemap.css            Map/Satellite button and the satellite key dialog
   error.css              Error overlay
 js/
   main.js                Entry point: creates the map and wires everything together
@@ -56,6 +73,7 @@ js/
   map/
     create-map.js        MapLibre setup, CBD camera limits, 3D building layer
     shade-layer.js       The shadow canvas as a map layer; matches lighting to the sun
+    basemap.js           Map / Satellite switch, Esri imagery layer, key dialog
   ui/                    One module per part of the panel
     labels.js            Time, date, sun read-out, sunrise/sunset, slider colouring
     weather-line.js      Cloud-cover line and the cloud band under the slider
@@ -77,4 +95,5 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how data flows throu
 - Map rendering: [MapLibre GL JS](https://maplibre.org/)
 - Sun position: [SunCalc](https://github.com/mourner/suncalc)
 - Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0)
+- Satellite imagery: Powered by Esri. Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community
 - Street search: [Nominatim](https://nominatim.org/)
