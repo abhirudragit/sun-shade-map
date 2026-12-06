@@ -91,21 +91,46 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
 .pin{width:22px;height:22px;border-radius:50%;background:#fff;border:4px solid var(--sun-deep);box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .pin.shade{border-color:var(--shade)}
 
+/* fold / unfold */
+.phead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:-4px 0 -4px}
+.ptitle{font-weight:800;font-size:15px}
+.mini{display:none;font-size:14px;line-height:1.3;min-width:0}
+.mini b{font-weight:800;font-size:17px}
+.mini span{color:var(--muted)}
+.fold{width:44px;height:36px;flex:none;border:0;border-radius:10px;background:var(--chip);cursor:pointer;display:grid;place-items:center}
+.fold svg{width:18px;height:18px;transition:transform .2s}
+.panel.collapsed{gap:8px}
+.panel.collapsed .ptitle{display:none}
+.panel.collapsed .mini{display:block}
+.panel.collapsed .fold svg{transform:rotate(180deg)}
+.panel.collapsed>:not(.phead):not(.scrub){display:none!important}
+
 @media (max-width:640px){
-  .panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:58%;border-radius:16px;padding:12px;gap:10px;
+  .panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:52%;border-radius:16px;padding:12px;gap:10px;
     padding-bottom:max(12px,env(safe-area-inset-bottom))}
   .now{grid-template-columns:80px 1fr;gap:10px}
   #dial{width:80px;height:80px}
   .time{font-size:30px}
   .hint{bottom:auto;top:max(14px,env(safe-area-inset-top))}
-  .tip{display:none}
+  .tip,.legend{display:none}
+  .phead::before{content:"";position:absolute;left:50%;top:5px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--line)}
+  .panel{padding-top:16px}
+  .fold svg{transform:rotate(180deg)}
+  .panel.collapsed .fold svg{transform:none}
 }
 </style>
 </head>
 <body>
 <div id="map" aria-label="Map"></div>
 
-<aside class="panel" aria-label="Sun controls">
+<aside class="panel" id="panel" aria-label="Sun controls">
+  <div class="phead">
+    <span class="ptitle">Sun &amp; Shade · Melbourne CBD</span>
+    <div class="mini" id="mini" aria-live="polite"></div>
+    <button class="fold" id="fold" type="button" aria-expanded="true" aria-controls="panel" aria-label="Hide details">
+      <svg viewBox="0 0 20 20"><path d="M5 12l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
   <form class="search" id="search" role="search">
     <input id="q" type="search" placeholder="Search the CBD, e.g. Degraves St" autocomplete="off" aria-label="Search the Melbourne CBD">
     <ul class="results" id="results"></ul>
@@ -492,7 +517,7 @@ function setSpot(ll) {
   if (!pin) { const el = document.createElement('div'); el.className = 'pin'; pin = new maplibregl.Marker({ element: el }); }
   pin.setLngLat(ll).addTo(map);
   $('spot').hidden = false; $('tip').hidden = true;
-  computeSpotDay();
+  computeSpotDay(); updateMini();
 }
 function computeSpotDay() {
   const P = state.spot; if (!P) return;
@@ -561,7 +586,7 @@ function renderSpot() {
   svg.innerHTML = `<clipPath id="rc"><rect width="${W}" height="${bh}" rx="7"/></clipPath><g clip-path="url(#rc)">${rects}</g>${clouds}${ticks}
     <line x1="${nx}" x2="${nx}" y1="-2" y2="${bh + 2}" stroke="var(--sun-deep)" stroke-width="3"/>`;
 }
-$('spotClose').onclick = () => { state.spot = null; pin?.remove(); $('spot').hidden = true; $('tip').hidden = false; };
+$('spotClose').onclick = () => { state.spot = null; pin?.remove(); $('spot').hidden = true; $('tip').hidden = false; updateMini(); };
 
 /* ---------- sun dial (the day's path is cached; rotating only turns it) ---------- */
 let pathKey = '', pathD = '';
@@ -631,7 +656,29 @@ let frameQueued = false;
 function render() {
   if (frameQueued) return;
   frameQueued = true;
-  requestAnimationFrame(() => { frameQueued = false; updateLabels(); updateWeather(); drawDial(); drawShadows(); renderSpot(); });
+  requestAnimationFrame(() => { frameQueued = false; updateLabels(); updateWeather(); drawDial(); drawShadows(); renderSpot(); updateMini(); });
+}
+
+/* ---------- fold the panel so the map gets the screen ---------- */
+function updateMini() {
+  const t = timeAt(state.min), c = cloudAt(t), sun = sunAt(t);
+  const sky = sun.alt <= 0 ? 'Sun down' : c === undefined ? 'Clear sky' : `${cloudWord(c)} ${Math.round(c)}%`;
+  const spot = state.spot && !$('spot').hidden ? ` · ${esc($('spotTitle').textContent)}` : '';
+  $('mini').innerHTML = `<b>${fmtT(t)}</b> <span>· ${sky}${spot}</span>`;
+}
+function setFolded(f) {
+  $('panel').classList.toggle('collapsed', f);
+  $('fold').setAttribute('aria-expanded', String(!f));
+  $('fold').setAttribute('aria-label', f ? 'Show details' : 'Hide details');
+  try { localStorage.setItem('sunshade:folded', f ? '1' : '0'); } catch (e) {}
+  updateMini();
+  if (!f) renderSpot();          // the timeline needs its real width once visible
+}
+$('fold').onclick = () => setFolded(!$('panel').classList.contains('collapsed'));
+{
+  let pref = null;
+  try { pref = localStorage.getItem('sunshade:folded'); } catch (e) {}
+  setFolded(pref === null ? matchMedia('(max-width:640px)').matches : pref === '1');
 }
 
 /* ---------- controls ---------- */
