@@ -62,6 +62,13 @@ input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:6px;b
 input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:var(--track,#ddd)}
 input[type=range]::-webkit-slider-thumb{appearance:none;width:26px;height:26px;margin-top:-7px;border-radius:50%;background:#fff;border:3px solid var(--sun-deep);box-shadow:0 2px 6px rgba(0,0,0,.3)}
 input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:3px solid var(--sun-deep)}
+.trackwrap{flex:1;position:relative;display:flex}
+.trackwrap input{flex:1}
+.cloudbar{position:absolute;left:2px;right:2px;bottom:3px;height:6px;border-radius:3px;background:var(--cloud,transparent)}
+.wx{font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wx b{font-weight:700}
+.wx .src{color:var(--muted);font-size:12px}
+.wx a{color:inherit}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--muted)}
 .row input[type=date]{height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--chip);font-size:16px}
 .row span{white-space:nowrap}
@@ -71,7 +78,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
 .dot{width:14px;height:14px;border-radius:50%;flex:none}
 .spot p{margin:0;font-size:14px;color:var(--muted)}
 .spot p b{color:var(--ink)}
-.strip{height:44px;position:relative}
+.strip{height:52px;position:relative}
 .strip svg{position:absolute;inset:0;width:100%;height:100%}
 .spot .close{justify-self:start;background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;cursor:pointer;font-size:13px}
 .tip{margin:0;font-size:13px;color:var(--muted)}
@@ -115,7 +122,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
 
   <div class="scrub">
     <button class="icon" id="play" type="button" aria-label="Play the day"></button>
-    <input type="range" id="t" min="0" max="1439" step="1" aria-label="Time of day">
+    <div class="trackwrap"><input type="range" id="t" min="0" max="1439" step="1" aria-label="Time of day"><div class="cloudbar" id="cloudbar" aria-hidden="true"></div></div>
     <button class="pill" id="nowBtn" type="button">Now</button>
   </div>
 
@@ -124,7 +131,9 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
     <span id="riseSet"></span>
   </div>
 
-  <div class="legend"><span><i style="background:#ffe7a3"></i>Sun</span><span><i style="background:var(--shade)"></i>Shade</span></div>
+  <div class="wx" id="wx" aria-live="polite">Loading weather…</div>
+
+  <div class="legend"><span><i style="background:#ffe7a3"></i>Sun</span><span><i style="background:var(--shade)"></i>Shade</span><span><i style="background:#8a93a6"></i>Cloud</span></div>
 
   <section class="spot" id="spot" hidden aria-live="polite">
     <h2><span class="dot" id="spotDot"></span><span id="spotTitle"></span></h2>
@@ -220,6 +229,76 @@ function sunAt(date, lat = CBD.lat, lng = CBD.center[0]) {
 function shadowVec(sun) {   // shadow offset per metre of height, in mercator units
   const k = Math.min(1 / Math.tan(sun.alt), MAX_COT) / mPerMerc(CBD.lat);
   return { ux: Math.sin(sun.az) * k, uy: -Math.cos(sun.az) * k };
+}
+
+/* ---------- weather: hourly cloud cover from Open-Meteo (free, no key) ----------
+   One forecast request covers the last 92 days and the next 16. Older dates come from
+   Open-Meteo's historical archive (which runs ~5 days behind). Times are unix seconds,
+   so the lookup is correct whatever time zone the browser is in. */
+const WX = { hours: new Map(), status: 'loading', fcEnd: 0, asked: new Set(), pending: new Set() };
+const WX_Q = `latitude=${CBD.lat}&longitude=${CBD.center[0]}&hourly=cloud_cover&timeformat=unixtime`;
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function addHours(h) {
+  if (!h?.time) return;
+  h.time.forEach((t, i) => { const c = h.cloud_cover[i]; if (c != null) WX.hours.set(t, c); });
+}
+function cloudAt(date) { return WX.hours.get(Math.round(date.getTime() / 3600000) * 3600); }
+const cloudWord = c => c < 20 ? 'Clear' : c < 50 ? 'Partly cloudy' : c < 80 ? 'Mostly cloudy' : 'Overcast';
+async function loadForecast() {
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?${WX_Q}&past_days=92&forecast_days=16`);
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    addHours(j.hourly);
+    WX.fcEnd = j.hourly.time[j.hourly.time.length - 1];
+    WX.status = 'ok';
+  } catch (e) { WX.status = 'error'; }
+  weatherChanged();
+}
+async function ensureDayWeather() {
+  if (WX.status === 'loading' || cloudAt(timeAt(720)) !== undefined) return;
+  if (timeAt(0) > new Date()) return;                 // future, beyond the forecast
+  const key = ymd(state.day);
+  if (WX.asked.has(key)) return;
+  WX.asked.add(key); WX.pending.add(key); updateWeather();
+  const d0 = new Date(state.day), d1 = new Date(state.day);
+  d0.setDate(d0.getDate() - 1); d1.setDate(d1.getDate() + 1);
+  try {
+    const r = await fetch(`https://archive-api.open-meteo.com/v1/archive?${WX_Q}&start_date=${ymd(d0)}&end_date=${ymd(d1)}`);
+    if (r.ok) addHours((await r.json()).hourly);
+  } catch (e) {}
+  WX.pending.delete(key);
+  weatherChanged();
+}
+let cloudKey = '';
+function weatherChanged() { cloudKey = ''; render(); computeSpotDay(); ensureDayWeather(); }
+function updateWeather() {
+  const t = timeAt(state.min), c = cloudAt(t), el = $('wx');
+  // cloud band under the slider, one stop per hour
+  const key = ymd(state.day) + WX.hours.size;
+  if (key !== cloudKey) {
+    cloudKey = key;
+    const stops = [];
+    for (let h = 0; h < 24; h++) {
+      const v = cloudAt(timeAt(h * 60 + 30));
+      const col = v === undefined ? 'transparent' : `rgba(112,122,142,${(0.1 + 0.85 * v / 100).toFixed(2)})`;
+      stops.push(`${col} ${(h / 24 * 100).toFixed(2)}%`, `${col} ${((h + 1) / 24 * 100).toFixed(2)}%`);
+    }
+    $('cloudbar').style.setProperty('--cloud', `linear-gradient(90deg,${stops.join(',')})`);
+  }
+  const src = '<a class="src" href="https://open-meteo.com/" target="_blank" rel="noopener">Weather by Open-Meteo</a>';
+  if (c !== undefined) {
+    const past = t < new Date();
+    el.innerHTML = `<span>Cloud cover <b>${Math.round(c)}%</b> · ${cloudWord(c)}</span><span class="src">${past ? 'past weather' : 'forecast'}</span>${src}`;
+  } else if (WX.status === 'loading' || WX.pending.has(ymd(state.day))) {
+    el.textContent = 'Loading weather…';
+  } else if (WX.status === 'error') {
+    el.innerHTML = `<span>Weather unavailable right now. Showing a clear sky.</span>`;
+  } else if (timeAt(0) > new Date()) {
+    el.innerHTML = `<span>No forecast this far ahead. Showing a clear sky.</span>${src}`;
+  } else {
+    el.innerHTML = `<span>No weather data for this date. Showing a clear sky.</span>${src}`;
+  }
 }
 
 /* ---------- map ---------- */
@@ -345,7 +424,9 @@ function drawShadows() {
   const W = shadeCanvas.width, H = shadeCanvas.height, night = sun.alt <= 0;
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = night ? '#0b1630' : '#1f3d6b';
-  map.setPaintProperty('shade', 'raster-opacity', night ? 0.55 : 0.4);
+  // under heavy cloud there's little direct sun, so building shadows soften
+  const cc = cloudAt(timeAt(state.min)) ?? 0;
+  map.setPaintProperty('shade', 'raster-opacity', night ? 0.55 : 0.4 * (1 - 0.65 * Math.max(0, (cc - 20) / 80)));
   if (night) {
     ctx.fillRect(0, 0, W, H);
   } else {
@@ -430,8 +511,13 @@ function computeSpotDay() {
 function renderSpot() {
   const P = state.spot, line = state.spotLine; if (!P || !line) return;
   const now = spotState(sunAt(timeAt(state.min)), P);
-  $('spotTitle').textContent = P.inside ? 'Inside a building' : ['In the sun', 'In the shade', 'Sun is down'][now];
-  $('spotDot').style.background = P.inside ? '#999' : ['var(--sun)', 'var(--shade)', 'var(--night)'][now];
+  const cNow = cloudAt(timeAt(state.min));
+  let title = ['In the sun', 'In the shade', 'Sun is down'][now], dot = ['var(--sun)', 'var(--shade)', 'var(--night)'][now];
+  if (now === 0 && cNow >= 80) { title = 'Open to the sun, but overcast'; dot = '#b9b2a0'; }
+  else if (now === 0 && cNow >= 50) { title = 'In the sun, when clouds allow'; dot = '#e6c46a'; }
+  else if (now === 0 && cNow >= 20) title = 'In the sun, some cloud';
+  $('spotTitle').textContent = P.inside ? 'Inside a building' : title;
+  $('spotDot').style.background = P.inside ? '#999' : dot;
   pin.getElement().classList.toggle('shade', now !== 0);
 
   const idx = Math.floor(state.min / 5);
@@ -448,9 +534,14 @@ function renderSpot() {
   $('strip').parentElement.hidden = $('spotHours').hidden = P.inside;
 
   const sunMin = line.filter(v => v === 0).length * 5, dayMin = line.filter(v => v !== 2).length * 5;
-  $('spotHours').innerHTML = `<b>${fmtDur(sunMin)}</b> of direct sun today, out of ${fmtDur(dayMin)} of daylight`;
+  // expected sun: each open-sky sample counts in proportion to the clear part of the sky
+  let expMin = 0, known = 0;
+  line.forEach((v, i) => { if (v !== 0) return; const c = cloudAt(timeAt(i * 5)); if (c !== undefined) known++; expMin += 5 * (1 - (c ?? 0) / 100); });
+  $('spotHours').innerHTML = known
+    ? `<b>About ${fmtDur(expMin)}</b> of sun expected with ${timeAt(0) > new Date() ? 'the forecast' : 'that day’s'} cloud. ${fmtDur(sunMin)} if the sky were clear, out of ${fmtDur(dayMin)} of daylight.`
+    : `<b>${fmtDur(sunMin)}</b> of direct sun today if the sky is clear, out of ${fmtDur(dayMin)} of daylight`;
 
-  const svg = $('strip'), W = svg.clientWidth || 300, H = 44, bh = 26;
+  const svg = $('strip'), W = svg.clientWidth || 300, H = 52, bh = 24;
   const col = ['#ffe7a3', '#2b4c7e', '#101a2e'];
   let rects = '', start = 0;
   for (let i = 1; i <= line.length; i++) {
@@ -459,10 +550,15 @@ function renderSpot() {
       start = i;
     }
   }
+  let clouds = '';
+  for (let h = 0; h < 24; h++) {
+    const v = cloudAt(timeAt(h * 60 + 30));
+    if (v !== undefined) clouds += `<rect x="${(h / 24 * W).toFixed(1)}" y="${bh + 3}" width="${(W / 24 + .5).toFixed(1)}" height="6" fill="#707a8e" fill-opacity="${(0.1 + 0.85 * v / 100).toFixed(2)}"/>`;
+  }
   const nx = state.min / 1440 * W;
   const ticks = [6, 12, 18].map(h => `<text x="${h / 24 * W}" y="${H - 2}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${fmtT(timeAt(h * 60)).replace(':00', '')}</text>`).join('');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.innerHTML = `<clipPath id="rc"><rect width="${W}" height="${bh}" rx="7"/></clipPath><g clip-path="url(#rc)">${rects}</g>${ticks}
+  svg.innerHTML = `<clipPath id="rc"><rect width="${W}" height="${bh}" rx="7"/></clipPath><g clip-path="url(#rc)">${rects}</g>${clouds}${ticks}
     <line x1="${nx}" x2="${nx}" y1="-2" y2="${bh + 2}" stroke="var(--sun-deep)" stroke-width="3"/>`;
 }
 $('spotClose').onclick = () => { state.spot = null; pin?.remove(); $('spot').hidden = true; $('tip').hidden = false; };
@@ -535,7 +631,7 @@ let frameQueued = false;
 function render() {
   if (frameQueued) return;
   frameQueued = true;
-  requestAnimationFrame(() => { frameQueued = false; updateLabels(); drawDial(); drawShadows(); renderSpot(); });
+  requestAnimationFrame(() => { frameQueued = false; updateLabels(); updateWeather(); drawDial(); drawShadows(); renderSpot(); });
 }
 
 /* ---------- controls ---------- */
@@ -548,7 +644,7 @@ $('date').addEventListener('change', e => {
   const [y, m, d] = e.target.value.split('-').map(Number);
   if (!y) return;
   state.day = new Date(y, m - 1, d); state.live = false;
-  render(); computeSpotDay();
+  render(); computeSpotDay(); ensureDayWeather();
 });
 $('nowBtn').onclick = () => {
   const n = new Date();
@@ -627,7 +723,8 @@ $('search').addEventListener('submit', async e => {
 document.addEventListener('click', e => { if (!e.target.closest('.search')) results.innerHTML = ''; });
 
 addEventListener('resize', debounce(renderSpot, 200));
-updateLabels(); drawDial();
+setInterval(loadForecast, 3 * 3600 * 1000);   // forecasts update through the day
+updateLabels(); updateWeather(); drawDial(); loadForecast();
 }
 </script>
 </body>
