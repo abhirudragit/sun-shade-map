@@ -1,0 +1,74 @@
+/* Search, sun read-out, time scrubber, date row, weather line and legend. */
+
+/* Search */
+.search { position: relative; display: flex; gap: 8px; }
+.search input {
+  flex: 1; height: 44px; padding: 0 12px; font-size: 16px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--chip);
+}
+.results {
+  position: absolute; top: 48px; left: 0; right: 0; z-index: 3; margin: 0; padding: 6px; list-style: none;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .15);
+}
+.results:empty { display: none; }
+.results .note { padding: 8px 10px; font-size: 13px; color: var(--muted); }
+.results button { all: unset; display: block; width: 100%; padding: 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.results button:hover, .results button:focus-visible { background: var(--chip); }
+
+/* Sun dial + current time */
+.now { display: grid; grid-template-columns: 112px 1fr; gap: 14px; align-items: center; }
+#dial { width: 112px; height: 112px; display: block; }
+.time { font-weight: 800; font-size: 38px; line-height: 1.05; letter-spacing: -.02em; white-space: nowrap; }
+.date { color: var(--muted); font-weight: 500; }
+.meta { margin-top: 6px; font-size: 14px; }
+.meta b { font-weight: 700; }
+
+/* Time scrubber: play, slider (with cloud band), now */
+.scrub { display: flex; gap: 8px; align-items: center; }
+.icon {
+  width: 44px; height: 44px; flex: none; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--chip);
+}
+.icon svg { width: 18px; height: 18px; }
+.pill {
+  height: 44px; padding: 0 14px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--chip);
+}
+.pill.live { background: var(--sun); border-color: var(--sun); color: #1a1200; }
+.trackwrap { flex: 1; position: relative; display: flex; }
+.trackwrap input { flex: 1; }
+.cloudbar {
+  position: absolute; left: 2px; right: 2px; bottom: 3px; height: 6px; border-radius: 3px;
+  background: var(--cloud, transparent);
+}
+input[type=range] { flex: 1; appearance: none; height: 44px; background: transparent; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: var(--track, #ddd); }
+input[type=range]::-moz-range-track { height: 12px; border-radius: 6px; background: var(--track, #ddd); }
+input[type=range]::-webkit-slider-thumb {
+  appearance: none; width: 26px; height: 26px; margin-top: -7px; border-radius: 50%;
+  background: #fff; border: 3px solid var(--sun-deep); box-shadow: 0 2px 6px rgba(0, 0, 0, .3);
+}
+input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 3px solid var(--sun-deep); }
+
+/* Date + sunrise/sunset */
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+.row input[type=date] { height: 40px; padding: 0 10px; font-size: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--chip); }
+.row span { white-space: nowrap; }
+
+/* Weather line */
+.wx { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.wx b { font-weight: 700; }
+.wx .src { color: var(--muted); font-size: 12px; }
+.wx a { color: inherit; }
+
+/* Legend + tip */
+.legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+.tip { margin: 0; font-size: 13px; color: var(--muted); }
+
+@media (max-width: 640px) {
+  .now { grid-template-columns: 80px 1fr; gap: 10px; }
+  #dial { width: 80px; height: 80px; }
+  .time { font-size: 30px; }
+  .tip, .legend { display: none; }
+}

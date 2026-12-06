@@ -1,0 +1,20 @@
+/* The tapped-spot card, its day timeline and the map pin. */
+.spot { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.spot h2 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 22px; line-height: 1.1; }
+.spot p { margin: 0; font-size: 14px; color: var(--muted); }
+.spot p b { color: var(--ink); }
+.spot .close {
+  justify-self: start; padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--muted); text-decoration: underline; font-size: 13px;
+}
+.dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+
+/* Timeline: sun/shade bar, cloud row and hour ticks, drawn as SVG by js/ui/spot-card.js */
+.strip { position: relative; height: 52px; }
+.strip svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.pin {
+  width: 22px; height: 22px; border-radius: 50%; background: #fff;
+  border: 4px solid var(--sun-deep); box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
+.pin.shade { border-color: var(--shade); }

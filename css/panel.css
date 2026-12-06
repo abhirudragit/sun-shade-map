@@ -1,0 +1,41 @@
+/* The floating control panel: a card on desktop, a bottom sheet on phones, and its folded state. */
+.panel {
+  position: fixed; left: 16px; top: 16px; z-index: 2;
+  width: 340px; max-height: calc(100% - 32px); overflow: auto;
+  display: grid; gap: 14px; padding: 16px;
+  background: var(--panel); backdrop-filter: blur(10px);
+  border-radius: 18px; box-shadow: 0 10px 40px rgba(16, 26, 46, .22);
+}
+
+/* Header: title when open, one-line summary when folded */
+.phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px 0; }
+.ptitle { font-weight: 800; font-size: 15px; }
+.mini { display: none; font-size: 14px; line-height: 1.3; }
+.mini b { font-weight: 800; font-size: 17px; }
+.mini span { color: var(--muted); }
+.fold {
+  width: 44px; height: 36px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: var(--chip); cursor: pointer;
+}
+.fold svg { width: 18px; height: 18px; transition: transform .2s; }
+
+/* Folded: keep only the header and the time scrubber */
+.panel.collapsed { gap: 8px; }
+.panel.collapsed .ptitle { display: none; }
+.panel.collapsed .mini { display: block; }
+.panel.collapsed .fold svg { transform: rotate(180deg); }
+.panel.collapsed > :not(.phead):not(.scrub) { display: none !important; }
+
+/* Phones: bottom sheet with a grab handle; arrows point the way the sheet moves */
+@media (max-width: 640px) {
+  .panel {
+    left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 52%;
+    border-radius: 16px; padding: 16px 12px max(12px, env(safe-area-inset-bottom)); gap: 10px;
+  }
+  .phead::before {
+    content: ""; position: absolute; left: 50%; top: 5px; width: 36px; height: 4px; margin-left: -18px;
+    border-radius: 2px; background: var(--line);
+  }
+  .fold svg { transform: rotate(180deg); }
+  .panel.collapsed .fold svg { transform: none; }
+}
