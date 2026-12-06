@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sun &amp; Shade Map</title>
+<title>Sun &amp; Shade · Melbourne CBD</title>
 <!--
-  Sun & Shade Map — see which side of the street is sunny or shaded, at any hour.
+  Sun & Shade Map, Melbourne CBD — see which side of the street is sunny or shaded, at any hour.
   Open this file in a browser, or host it (GitHub Pages / Netlify) to use it on your phone.
   Data: OpenFreeMap vector tiles (OpenStreetMap buildings), SunCalc for sun position,
   Nominatim for place search. No API keys needed.
@@ -100,7 +100,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
 
 <aside class="panel" aria-label="Sun controls">
   <form class="search" id="search" role="search">
-    <input id="q" type="search" placeholder="Search a place or address" autocomplete="off" aria-label="Search a place">
+    <input id="q" type="search" placeholder="Search the CBD, e.g. Degraves St" autocomplete="off" aria-label="Search the Melbourne CBD">
     <ul class="results" id="results"></ul>
   </form>
 
@@ -136,7 +136,6 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
   <p class="tip" id="tip">Tap any spot on the map to see when it gets sun or shade today.</p>
 </aside>
 
-<div class="hint" id="hint" hidden>Zoom in to see building shadows</div>
 
 <style>
 .err{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 32px));z-index:9;
@@ -170,8 +169,23 @@ window.addEventListener('error', function (e) {
 {
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180, EARTH = 40075016.686;
-const MAX_COT = 25;            // caps shadow length at 25× building height (sun below ~2.3°)
-const MIN_ZOOM_SHADOWS = 14.5;
+const MAX_COT = 25;   // caps shadow length at 25x building height (sun below ~2.3 degrees)
+
+/* Melbourne CBD: the Hoddle Grid plus a margin for Southbank, Docklands' edge and the gardens.
+   CAMERA limits where you can look; SHADE covers a little more so shadows from edge buildings show. */
+const CBD = { center: [144.9631, -37.8136], lat: -37.8136 };
+const CAMERA = [[144.938, -37.828], [144.988, -37.800]];
+const SHADE = [[144.932, -37.832], [144.994, -37.796]];
+const PLACES = [
+  ['Federation Square', 144.9691, -37.8180], ['Flinders Street Station', 144.9671, -37.8183],
+  ['Degraves Street', 144.9655, -37.8170], ['Hosier Lane', 144.9692, -37.8164],
+  ['Block Arcade', 144.9647, -37.8155], ['City Square', 144.9670, -37.8155],
+  ['Bourke Street Mall', 144.9645, -37.8136], ['Melbourne Central', 144.9628, -37.8102],
+  ['State Library Victoria', 144.9652, -37.8098], ['Queen Victoria Market', 144.9568, -37.8076],
+  ['Flagstaff Gardens', 144.9545, -37.8105], ['Southern Cross Station', 144.9525, -37.8184],
+  ['Parliament House', 144.9738, -37.8110], ['Treasury Gardens', 144.9770, -37.8143],
+  ['Collins Street (Paris End)', 144.9715, -37.8140], ['Chinatown, Little Bourke St', 144.9685, -37.8115]
+];
 
 /* ---------- state ---------- */
 const today = new Date();
@@ -181,8 +195,9 @@ const state = {
   live: true, playing: false,
   bld: [], spot: null, spotLine: null
 };
+const bldKeys = new Set();
 let saved = null;
-try { saved = JSON.parse(localStorage.getItem('sunshade:view')); } catch (e) {}
+try { saved = JSON.parse(localStorage.getItem('sunshade:cbd')); } catch (e) {}
 
 /* ---------- helpers ---------- */
 const mx = lng => (lng + 180) / 360;
@@ -196,15 +211,14 @@ const valid = d => d instanceof Date && !isNaN(d);
 const compass = deg => ['N','NE','E','SE','S','SW','W','NW'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-// SunCalc azimuth is measured from south, clockwise to west. Shadow bearing from north == that azimuth.
-function sunAt(date, lat, lng) {
+// SunCalc azimuth is measured from south, clockwise to west. Shadow bearing from north equals that azimuth.
+// The CBD is small, so one sun position (at its centre) is used for the whole area.
+function sunAt(date, lat = CBD.lat, lng = CBD.center[0]) {
   const p = SunCalc.getPosition(date, lat, lng);
   return { alt: p.altitude, az: p.azimuth, bearing: ((p.azimuth / RAD) + 180 + 360) % 360 };
 }
-// shadow offset per metre of building height, in mercator units
-function shadowVec(sun, lat) {
-  const cot = Math.min(1 / Math.tan(sun.alt), MAX_COT);
-  const k = cot / mPerMerc(lat);
+function shadowVec(sun) {   // shadow offset per metre of height, in mercator units
+  const k = Math.min(1 / Math.tan(sun.alt), MAX_COT) / mPerMerc(CBD.lat);
   return { ux: Math.sin(sun.az) * k, uy: -Math.cos(sun.az) * k };
 }
 
@@ -216,16 +230,23 @@ if (typeof maplibregl === 'undefined' || typeof SunCalc === 'undefined') {
 const map = new maplibregl.Map({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/positron',
-  center: saved?.c || [144.9631, -37.8136],   // Melbourne CBD
-  zoom: saved?.z ?? 16.3, pitch: saved?.p ?? 45, bearing: saved?.b ?? -20,
-  maxPitch: 60, attributionControl: { compact: true }
+  center: saved?.c || CBD.center,
+  zoom: saved?.z ?? 16.2, pitch: saved?.p ?? 45, bearing: saved?.b ?? -20,
+  minZoom: 14.8, maxZoom: 19.5, maxPitch: 60, maxBounds: CAMERA,
+  attributionControl: { compact: true }, fadeDuration: 0,
+  pixelRatio: Math.min(window.devicePixelRatio || 1, 2)   // 3x phone screens cost a lot for little visible gain
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'top-right');
 
+/* One canvas covers the whole CBD at ~2 m per pixel. It is redrawn only when the time,
+   date or building set changes, so panning, zooming and rotating cost nothing extra. */
+const SX0 = mx(SHADE[0][0]), SX1 = mx(SHADE[1][0]), SY0 = my(SHADE[1][1]), SY1 = my(SHADE[0][1]);
 const shadeCanvas = document.createElement('canvas');
-shadeCanvas.width = shadeCanvas.height = 16;
+shadeCanvas.width = 2560;
+shadeCanvas.height = Math.round(2560 * (SY1 - SY0) / (SX1 - SX0));
 const ctx = shadeCanvas.getContext('2d');
+const PX = shadeCanvas.width / (SX1 - SX0), PY = shadeCanvas.height / (SY1 - SY0);
 
 let loaded = false;
 const loadTimer = setTimeout(() => { if (!loaded) showErr("The map data didn't load", 'No response from tiles.openfreemap.org after 15 seconds.'); }, 15000);
@@ -234,131 +255,123 @@ map.on('error', e => {
   if (!loaded && /fetch|load|NetworkError|CORS|Failed/i.test(msg)) showErr("The map data didn't load", msg);
   console.warn(msg);
 });
+
 map.on('load', () => {
   loaded = true; clearTimeout(loadTimer);
   const layers = map.getStyle().layers;
   layers.forEach(l => { if (l['source-layer'] === 'building') map.setLayoutProperty(l.id, 'visibility', 'none'); });
   const firstSymbol = layers.find(l => l.type === 'symbol')?.id;
 
-  map.addSource('shade', { type: 'canvas', canvas: shadeCanvas, animate: false, coordinates: quad(map.getBounds()) });
+  map.addSource('shade', { type: 'canvas', canvas: shadeCanvas, animate: false,
+    coordinates: [[SHADE[0][0], SHADE[1][1]], [SHADE[1][0], SHADE[1][1]], [SHADE[1][0], SHADE[0][1]], [SHADE[0][0], SHADE[0][1]]] });
   map.addLayer({ id: 'shade', type: 'raster', source: 'shade',
     paint: { 'raster-opacity': 0.4, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, firstSymbol);
   map.addLayer({
-    id: 'bld3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
+    id: 'bld3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
     paint: {
       'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, '#f4efe6', 60, '#ece4d6', 200, '#e2d6c2'],
       'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
       'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-      'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true
+      'fill-extrusion-opacity': 0.92
     }
   }, firstSymbol);
 
-  refreshBuildings();
-  map.on('moveend', () => { refreshBuildings(); saveView(); });
-  map.on('sourcedata', e => { if (e.sourceId === 'openmaptiles' && e.isSourceLoaded) refreshSoon(); });
-  map.on('rotate', drawDial);
+  render();
+  // Collect buildings only once the map is still, never during a pan or zoom.
+  map.on('idle', collectBuildings);
+  map.on('moveend', saveView);
+  map.on('rotate', rotateDial);
   map.on('click', e => setSpot(e.lngLat));
 });
 
-function quad(b) {
-  const n = Math.min(b.getNorth(), 85), s = Math.max(b.getSouth(), -85);
-  return [[b.getWest(), n], [b.getEast(), n], [b.getEast(), s], [b.getWest(), s]];
-}
 function saveView() {
   const c = map.getCenter();
-  try { localStorage.setItem('sunshade:view', JSON.stringify({ c: [c.lng, c.lat], z: map.getZoom(), p: map.getPitch(), b: map.getBearing() })); } catch (e) {}
+  try { localStorage.setItem('sunshade:cbd', JSON.stringify({ c: [c.lng, c.lat], z: map.getZoom(), p: map.getPitch(), b: map.getBearing() })); } catch (e) {}
 }
 
-/* ---------- building geometry (cached in mercator coords) ---------- */
-function refreshBuildings() {
-  $('hint').hidden = map.getZoom() >= MIN_ZOOM_SHADOWS;
-  const seen = new Set(), out = [];
-  if (map.getZoom() >= MIN_ZOOM_SHADOWS - 0.5) {
-    for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' })) {
-      const g = f.geometry;
-      const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
-      const h = +f.properties.render_height || 8, mh = +f.properties.render_min_height || 0;
-      if (h <= mh) continue;
-      for (const poly of polys) {
-        const ring = poly[0];
-        if (!ring || ring.length < 4) continue;
-        const key = `${f.id}|${ring.length}|${ring[0][0].toFixed(6)},${ring[0][1].toFixed(6)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const n = ring.length - 1, pts = new Float64Array(n * 2);
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        for (let i = 0; i < n; i++) {
-          const x = mx(ring[i][0]), y = my(ring[i][1]);
-          pts[i * 2] = x; pts[i * 2 + 1] = y;
-          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        }
-        out.push({ pts, h, mh, x0, y0, x1, y1 });
+/* ---------- buildings: gathered once and kept, since the area is fixed ---------- */
+function collectBuildings() {
+  let added = 0;
+  for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' })) {
+    const g = f.geometry;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    const h = +f.properties.render_height || 8, mh = +f.properties.render_min_height || 0;
+    if (h <= mh) continue;
+    for (const poly of polys) {
+      const ring = poly[0];
+      if (!ring || ring.length < 4) continue;
+      const key = `${f.id}|${ring.length}|${ring[0][0].toFixed(6)},${ring[0][1].toFixed(6)}`;
+      if (bldKeys.has(key)) continue;
+      bldKeys.add(key);
+      const n = ring.length - 1, pts = new Float64Array(n * 2);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const x = mx(ring[i][0]), y = my(ring[i][1]);
+        pts[i * 2] = x; pts[i * 2 + 1] = y;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       }
+      if (x1 < SX0 || x0 > SX1 || y1 < SY0 || y0 > SY1) continue;
+      state.bld.push({ pts, h, mh, x0, y0, x1, y1 });
+      added++;
     }
   }
-  state.bld = out;
-  drawShadows();
-  if (state.spot) computeSpotDay();
+  if (added) { drawShadows(); if (state.spot) computeSpotDay(); }
 }
-const refreshSoon = debounce(refreshBuildings, 250);
 
 /* ---------- shadow rendering ---------- */
+const buf = new Float64Array(4096);
+function poly(n) {   // add buf as a sub-path wound one way, so a single 'nonzero' fill unions everything
+  let a = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) a += buf[j * 2] * buf[i * 2 + 1] - buf[i * 2] * buf[j * 2 + 1];
+  if (Math.abs(a) < 0.01) return;
+  const fwd = a > 0;
+  for (let k = 0; k < n; k++) {
+    const i = fwd ? k : n - 1 - k;
+    k ? ctx.lineTo(buf[i * 2], buf[i * 2 + 1]) : ctx.moveTo(buf[i * 2], buf[i * 2 + 1]);
+  }
+  ctx.closePath();
+}
+let lastLight = '';
 function drawShadows() {
-  if (!map.getSource('shade')) return;
-  const c = map.getCenter(), sun = sunAt(timeAt(state.min), c.lat, c.lng);
-  map.setLight({ anchor: 'map', position: [1.3, sun.bearing, Math.min(88, 90 - Math.max(sun.alt / RAD, 2))],
-    intensity: sun.alt > 0 ? 0.45 : 0.15, color: sun.alt > 0.15 ? '#ffffff' : '#ffd9a8' });
-
-  const b = map.getBounds(), coords = quad(b);
-  const X0 = mx(coords[0][0]), X1 = mx(coords[1][0]), Y0 = my(coords[0][1]), Y1 = my(coords[2][1]);
-  const aspect = (X1 - X0) / (Y1 - Y0);
-  const base = Math.min(2048, Math.max(512, Math.max(innerWidth, innerHeight) * 1.25));
-  const W = Math.round(aspect >= 1 ? base : base * aspect), H = Math.round(aspect >= 1 ? base / aspect : base);
-  shadeCanvas.width = W; shadeCanvas.height = H;
-  const sx = W / (X1 - X0), sy = H / (Y1 - Y0);
-  ctx.fillStyle = sun.alt > 0 ? '#1f3d6b' : '#0b1630';
-
-  const night = sun.alt <= 0;
+  const src = map.getSource('shade');
+  if (!src) return;
+  const sun = sunAt(timeAt(state.min));
+  const lightKey = `${Math.round(sun.bearing)}|${Math.round(sun.alt / RAD)}`;
+  if (lightKey !== lastLight) {
+    lastLight = lightKey;
+    map.setLight({ anchor: 'map', position: [1.3, sun.bearing, Math.min(88, 90 - Math.max(sun.alt / RAD, 2))],
+      intensity: sun.alt > 0 ? 0.45 : 0.15, color: sun.alt > 0.15 ? '#ffffff' : '#ffd9a8' });
+  }
+  const W = shadeCanvas.width, H = shadeCanvas.height, night = sun.alt <= 0;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = night ? '#0b1630' : '#1f3d6b';
   map.setPaintProperty('shade', 'raster-opacity', night ? 0.55 : 0.4);
-  if (night || map.getZoom() < MIN_ZOOM_SHADOWS - 0.5) {
-    if (night) ctx.fillRect(0, 0, W, H);
+  if (night) {
+    ctx.fillRect(0, 0, W, H);
   } else {
-    const { ux, uy } = shadowVec(sun, c.lat);
-    const pad = Math.max(Math.abs(ux), Math.abs(uy)) * 300;
-    const buf = [];
-    const poly = (n) => {   // add buf as a sub-path, wound consistently so 'nonzero' unions everything
-      let a = 0;
-      for (let i = 0, j = n - 1; i < n; j = i++) a += buf[j * 2] * buf[i * 2 + 1] - buf[i * 2] * buf[j * 2 + 1];
-      if (Math.abs(a) < 1e-9) return;
-      const fwd = a > 0;
-      for (let k = 0; k < n; k++) {
-        const i = fwd ? k : n - 1 - k;
-        k ? ctx.lineTo(buf[i * 2], buf[i * 2 + 1]) : ctx.moveTo(buf[i * 2], buf[i * 2 + 1]);
-      }
-      ctx.closePath();
-    };
+    const { ux, uy } = shadowVec(sun), Ux = ux * PX, Uy = uy * PY;
     ctx.beginPath();
-    for (const bd of state.bld) {
-      if (bd.x1 < X0 - pad || bd.x0 > X1 + pad || bd.y1 < Y0 - pad || bd.y0 > Y1 + pad) continue;
-      const bx = bd.mh * ux, by = bd.mh * uy, tx = bd.h * ux, ty = bd.h * uy, p = bd.pts, n = p.length / 2;
-      for (let i = 0; i < n; i++) { buf[i * 2] = (p[i * 2] + tx - X0) * sx; buf[i * 2 + 1] = (p[i * 2 + 1] + ty - Y0) * sy; }
+    for (const b of state.bld) {
+      const p = b.pts, n = p.length / 2;
+      if (n * 2 > buf.length) continue;
+      const bx = b.mh * Ux, by = b.mh * Uy, tx = b.h * Ux, ty = b.h * Uy;
+      // roof outline, pushed along the shadow direction
+      for (let i = 0; i < n; i++) { buf[i * 2] = (p[i * 2] - SX0) * PX + tx; buf[i * 2 + 1] = (p[i * 2 + 1] - SY0) * PY + ty; }
       poly(n);
+      // each wall sweeps a quad from its base to its top
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
-        const ax = (p[i * 2] - X0) * sx, ay = (p[i * 2 + 1] - Y0) * sy, cx = (p[j * 2] - X0) * sx, cy = (p[j * 2 + 1] - Y0) * sy;
-        buf[0] = ax + bx * sx; buf[1] = ay + by * sy; buf[2] = cx + bx * sx; buf[3] = cy + by * sy;
-        buf[4] = cx + tx * sx; buf[5] = cy + ty * sy; buf[6] = ax + tx * sx; buf[7] = ay + ty * sy;
+        const ax = (p[i * 2] - SX0) * PX, ay = (p[i * 2 + 1] - SY0) * PY, cx = (p[j * 2] - SX0) * PX, cy = (p[j * 2 + 1] - SY0) * PY;
+        buf[0] = ax + bx; buf[1] = ay + by; buf[2] = cx + bx; buf[3] = cy + by;
+        buf[4] = cx + tx; buf[5] = cy + ty; buf[6] = ax + tx; buf[7] = ay + ty;
         poly(4);
       }
     }
     ctx.fill('nonzero');
   }
-  const src = map.getSource('shade');
-  src.setCoordinates(coords);
-  // keep the canvas "playing" briefly so the texture re-uploads even if tiles are still settling
-  src.play();
-  clearTimeout(drawShadows.t);
-  drawShadows.t = setTimeout(() => src.pause(), 400);
+  // upload the canvas to the GPU exactly once
+  src.play(); src.pause();
+  map.triggerRepaint();
 }
 
 /* ---------- point-in-shadow ---------- */
@@ -375,17 +388,15 @@ function segHitsPoly(p, ax, ay, bx, by) {
   const cr = (ox, oy, px, py, qx, qy) => (px - ox) * (qy - oy) - (py - oy) * (qx - ox);
   for (let i = 0, n = p.length / 2, j = n - 1; i < n; j = i++) {
     const cx = p[j * 2], cy = p[j * 2 + 1], dx = p[i * 2], dy = p[i * 2 + 1];
-    const d1 = cr(cx, cy, dx, dy, ax, ay), d2 = cr(cx, cy, dx, dy, bx, by);
-    const d3 = cr(ax, ay, bx, by, cx, cy), d4 = cr(ax, ay, bx, by, dx, dy);
-    if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+    if (cr(cx, cy, dx, dy, ax, ay) * cr(cx, cy, dx, dy, bx, by) < 0 && cr(ax, ay, bx, by, cx, cy) * cr(ax, ay, bx, by, dx, dy) < 0) return true;
   }
   return false;
 }
 // 0 = sun, 1 = building shade, 2 = sun is down
-function spotState(sun, P, cands) {
+function spotState(sun, P) {
   if (sun.alt <= 0) return 2;
-  const { ux, uy } = shadowVec(sun, P.lat);
-  for (const b of cands) {
+  const { ux, uy } = shadowVec(sun);
+  for (const b of P.cands) {
     const ax = P.x - b.mh * ux, ay = P.y - b.mh * uy, bx = P.x - b.h * ux, by = P.y - b.h * uy;
     if (Math.max(ax, bx) < b.x0 || Math.min(ax, bx) > b.x1 || Math.max(ay, by) < b.y0 || Math.min(ay, by) > b.y1) continue;
     if (segHitsPoly(b.pts, ax, ay, bx, by)) return 1;
@@ -396,8 +407,7 @@ function spotState(sun, P, cands) {
 /* ---------- spot ---------- */
 let pin = null;
 function setSpot(ll) {
-  const P = { lng: ll.lng, lat: ll.lat, x: mx(ll.lng), y: my(ll.lat) };
-  state.spot = P;
+  state.spot = { lng: ll.lng, lat: ll.lat, x: mx(ll.lng), y: my(ll.lat) };
   if (!pin) { const el = document.createElement('div'); el.className = 'pin'; pin = new maplibregl.Marker({ element: el }); }
   pin.setLngLat(ll).addTo(map);
   $('spot').hidden = false; $('tip').hidden = true;
@@ -405,24 +415,25 @@ function setSpot(ll) {
 }
 function computeSpotDay() {
   const P = state.spot; if (!P) return;
-  const r = 1500 / mPerMerc(P.lat);
-  const cands = state.bld.filter(b => b.x1 > P.x - r && b.x0 < P.x + r && b.y1 > P.y - r && b.y0 < P.y + r);
-  P.inside = cands.some(b => b.mh === 0 && P.x >= b.x0 && P.x <= b.x1 && P.y >= b.y0 && P.y <= b.y1 && inPoly(b.pts, P.x, P.y));
-  P.cands = cands;
+  // a building can only shade this spot if its shadow can reach it
+  const m = mPerMerc(CBD.lat);
+  P.cands = state.bld.filter(b => {
+    const r = b.h * MAX_COT / m;
+    return b.x1 > P.x - r && b.x0 < P.x + r && b.y1 > P.y - r && b.y0 < P.y + r;
+  });
+  P.inside = P.cands.some(b => b.mh === 0 && P.x >= b.x0 && P.x <= b.x1 && P.y >= b.y0 && P.y <= b.y1 && inPoly(b.pts, P.x, P.y));
   const line = [];
-  for (let m = 0; m < 1440; m += 5) line.push(spotState(sunAt(timeAt(m), P.lat, P.lng), P, cands));
+  for (let t = 0; t < 1440; t += 5) line.push(spotState(sunAt(timeAt(t)), P));
   state.spotLine = line;
   renderSpot();
 }
 function renderSpot() {
   const P = state.spot, line = state.spotLine; if (!P || !line) return;
-  const now = spotState(sunAt(timeAt(state.min), P.lat, P.lng), P, P.cands);
-  const title = P.inside ? 'Inside a building' : ['In the sun', 'In the shade', 'Sun is down'][now];
-  $('spotTitle').textContent = title;
+  const now = spotState(sunAt(timeAt(state.min)), P);
+  $('spotTitle').textContent = P.inside ? 'Inside a building' : ['In the sun', 'In the shade', 'Sun is down'][now];
   $('spotDot').style.background = P.inside ? '#999' : ['var(--sun)', 'var(--shade)', 'var(--night)'][now];
   pin.getElement().classList.toggle('shade', now !== 0);
 
-  // next change after the current time
   const idx = Math.floor(state.min / 5);
   let next = '';
   for (let i = idx + 1; i < line.length; i++) {
@@ -433,13 +444,12 @@ function renderSpot() {
     }
   }
   if (!next) next = now === 2 ? 'No more sun here today' : now === 0 ? 'Sunny for the rest of the day' : 'Shaded for the rest of today';
-  $('spotNext').innerHTML = P.inside ? 'Tap an open spot like a footpath, park or courtyard.' : next;
+  $('spotNext').innerHTML = P.inside ? 'Tap an open spot like a footpath, laneway or park.' : next;
   $('strip').parentElement.hidden = $('spotHours').hidden = P.inside;
 
   const sunMin = line.filter(v => v === 0).length * 5, dayMin = line.filter(v => v !== 2).length * 5;
   $('spotHours').innerHTML = `<b>${fmtDur(sunMin)}</b> of direct sun today, out of ${fmtDur(dayMin)} of daylight`;
 
-  // strip: day timeline
   const svg = $('strip'), W = svg.clientWidth || 300, H = 44, bh = 26;
   const col = ['#ffe7a3', '#2b4c7e', '#101a2e'];
   let rects = '', start = 0;
@@ -457,62 +467,76 @@ function renderSpot() {
 }
 $('spotClose').onclick = () => { state.spot = null; pin?.remove(); $('spot').hidden = true; $('tip').hidden = false; };
 
-/* ---------- sun dial + labels ---------- */
+/* ---------- sun dial (the day's path is cached; rotating only turns it) ---------- */
+let pathKey = '', pathD = '';
 function drawDial() {
-  const c = map.getCenter(), sun = sunAt(timeAt(state.min), c.lat, c.lng);
-  const R = 50, C = 60, rot = -map.getBearing();
+  const sun = sunAt(timeAt(state.min));
+  const R = 50, C = 60;
   const pos = s => { const r = R * (1 - Math.max(s.alt, 0) / (Math.PI / 2)), a = s.bearing * RAD; return [C + r * Math.sin(a), C - r * Math.cos(a)]; };
-  let path = '';
-  for (let m = 0; m <= 1440; m += 10) {
-    const s = sunAt(timeAt(m), c.lat, c.lng);
-    if (s.alt > 0) { const [x, y] = pos(s); path += `${path ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`; }
+  const key = state.day.toDateString();
+  if (key !== pathKey) {
+    pathKey = key; pathD = '';
+    for (let m = 0; m <= 1440; m += 10) {
+      const s = sunAt(timeAt(m));
+      if (s.alt > 0) { const [x, y] = pos(s); pathD += `${pathD ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`; }
+    }
   }
   const [sx, sy] = pos(sun), up = sun.alt > 0;
   const lbl = ['N', 'E', 'S', 'W'].map((t, i) => {
-    const a = i * 90 * RAD, x = C + (R + 0.5) * Math.sin(a), y = C - (R + 0.5) * Math.cos(a);
-    return `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" opacity="${t === 'N' ? 1 : .55}" transform="rotate(${-rot} ${x} ${y})">${t}</text>`;
+    const a = i * 90 * RAD, x = C + R * Math.sin(a), y = C - R * Math.cos(a);
+    return `<text class="dl" data-x="${x}" data-y="${y}" x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" opacity="${t === 'N' ? 1 : .55}">${t}</text>`;
   }).join('');
   $('dial').innerHTML = `
     <circle cx="60" cy="60" r="56" fill="${up ? '#fff6dd' : '#18233b'}"/>
-    <g transform="rotate(${rot} 60 60)">
+    <g id="dialRot">
       <circle cx="60" cy="60" r="${R}" fill="none" stroke="currentColor" stroke-opacity=".15"/>
       <circle cx="60" cy="60" r="${R / 2}" fill="none" stroke="currentColor" stroke-opacity=".1" stroke-dasharray="2 3"/>
-      <path d="${path}" fill="none" stroke="#f0a400" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 5"/>
+      <path d="${pathD}" fill="none" stroke="#f0a400" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 5"/>
       ${up ? `<line x1="60" y1="60" x2="${sx}" y2="${sy}" stroke="#f08a00" stroke-width="1.5" opacity=".5"/>` : ''}
       ${lbl}
       <circle cx="${sx}" cy="${sy}" r="${up ? 8 : 6}" fill="${up ? '#ffb400' : '#7b88a8'}" stroke="#fff" stroke-width="2"/>
     </g>`;
   $('dial').style.color = up ? '#3a2b00' : '#dfe6f5';
+  rotateDial();
+}
+function rotateDial() {
+  const g = $('dialRot'); if (!g) return;
+  const rot = -map.getBearing();
+  g.setAttribute('transform', `rotate(${rot} 60 60)`);
+  for (const t of g.querySelectorAll('.dl')) t.setAttribute('transform', `rotate(${-rot} ${t.dataset.x} ${t.dataset.y})`);
 }
 
+let trackKey = '';
 function updateLabels() {
-  const t = timeAt(state.min), c = map.getCenter(), sun = sunAt(t, c.lat, c.lng);
+  const t = timeAt(state.min), sun = sunAt(t);
   $('tLabel').textContent = fmtT(t);
   $('dLabel').textContent = t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   const deg = Math.round(sun.alt / RAD);
   $('sunMeta').innerHTML = sun.alt > 0
     ? `Sun <b>${deg}°</b> up, in the <b>${compass(sun.bearing)}</b> · shadows <b>${sun.alt > 0.02 ? (1 / Math.tan(sun.alt)).toFixed(1) + '×' : 'very long'}</b> height`
     : `Sun is <b>${-deg}°</b> below the horizon`;
-
-  const times = SunCalc.getTimes(timeAt(720), c.lat, c.lng);
-  const rise = times.sunrise, set = times.sunset;
-  $('riseSet').innerHTML = valid(rise) && valid(set) ? `Sunrise <b>${fmtT(rise)}</b> · Sunset <b>${fmtT(set)}</b>` : 'No sunrise or sunset today';
-  // slider track: night → golden → day → golden → night
-  if (valid(rise) && valid(set)) {
+  const key = state.day.toDateString();
+  if (key !== trackKey) {
+    trackKey = key;
+    const times = SunCalc.getTimes(timeAt(720), CBD.lat, CBD.center[0]);
+    const rise = times.sunrise, set = times.sunset;
+    $('riseSet').innerHTML = `Sunrise <b>${fmtT(rise)}</b> · Sunset <b>${fmtT(set)}</b>`;
     const p = d => (minsOf(d) / 1440 * 100).toFixed(2) + '%';
-    const gE = valid(times.goldenHourEnd) ? times.goldenHourEnd : rise, gS = valid(times.goldenHour) ? times.goldenHour : set;
-    $('t').style.setProperty('--track', `linear-gradient(90deg,#1a2540 ${p(rise)},#ffc062 ${p(rise)},#ffe7a3 ${p(gE)},#ffe7a3 ${p(gS)},#ffc062 ${p(set)},#1a2540 ${p(set)})`);
-  } else {
-    $('t').style.setProperty('--track', sunAt(timeAt(720), c.lat, c.lng).alt > 0 ? '#ffe7a3' : '#1a2540');
+    $('t').style.setProperty('--track', `linear-gradient(90deg,#1a2540 ${p(rise)},#ffc062 ${p(rise)},#ffe7a3 ${p(times.goldenHourEnd)},#ffe7a3 ${p(times.goldenHour)},#ffc062 ${p(set)},#1a2540 ${p(set)})`);
+    const y = state.day.getFullYear(), m = String(state.day.getMonth() + 1).padStart(2, '0'), d = String(state.day.getDate()).padStart(2, '0');
+    $('date').value = `${y}-${m}-${d}`;
   }
   $('t').value = Math.round(state.min);
-  const y = state.day.getFullYear(), m = String(state.day.getMonth() + 1).padStart(2, '0'), d = String(state.day.getDate()).padStart(2, '0');
-  $('date').value = `${y}-${m}-${d}`;
   $('nowBtn').classList.toggle('live', state.live);
 }
 
-function render() { updateLabels(); drawDial(); drawShadows(); renderSpot(); }
-map.on('moveend', () => { updateLabels(); drawDial(); });
+/* Batch every redraw into one animation frame, so dragging the slider never queues up work. */
+let frameQueued = false;
+function render() {
+  if (frameQueued) return;
+  frameQueued = true;
+  requestAnimationFrame(() => { frameQueued = false; updateLabels(); drawDial(); drawShadows(); renderSpot(); });
+}
 
 /* ---------- controls ---------- */
 const ICON_PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3l12 7-12 7z" fill="currentColor"/></svg>';
@@ -533,20 +557,26 @@ $('nowBtn').onclick = () => {
   stopPlay(); render(); if (dayChanged) computeSpotDay();
 };
 
-let playTimer = null;
-function stopPlay() { clearInterval(playTimer); playTimer = null; state.playing = false; $('play').innerHTML = ICON_PLAY; $('play').setAttribute('aria-label', 'Play the day'); }
+let playRaf = 0, playLast = 0, playFrom = 0, playTo = 1439;
+function stopPlay() { cancelAnimationFrame(playRaf); state.playing = false; $('play').innerHTML = ICON_PLAY; $('play').setAttribute('aria-label', 'Play the day'); }
+function playStep(ts) {
+  if (!state.playing) return;
+  if (ts - playLast > 40) {          // ~25 updates a second, about 25 s for a full day
+    playLast = ts;
+    state.min += 3;
+    if (state.min > playTo) state.min = playFrom;
+    render();
+  }
+  playRaf = requestAnimationFrame(playStep);
+}
 $('play').onclick = () => {
   if (state.playing) return stopPlay();
-  const c = map.getCenter(), tm = SunCalc.getTimes(timeAt(720), c.lat, c.lng);
-  const from = valid(tm.sunrise) ? minsOf(tm.sunrise) - 20 : 0, to = valid(tm.sunset) ? minsOf(tm.sunset) + 20 : 1439;
-  if (state.min < from || state.min >= to) state.min = from;
+  const tm = SunCalc.getTimes(timeAt(720), CBD.lat, CBD.center[0]);
+  playFrom = minsOf(tm.sunrise) - 20; playTo = minsOf(tm.sunset) + 20;
+  if (state.min < playFrom || state.min >= playTo) state.min = playFrom;
   state.playing = true; state.live = false;
   $('play').innerHTML = ICON_PAUSE; $('play').setAttribute('aria-label', 'Pause');
-  playTimer = setInterval(() => {
-    state.min += 4;
-    if (state.min > to) state.min = from;
-    render();
-  }, 50);
+  playRaf = requestAnimationFrame(playStep);
 };
 setInterval(() => {
   if (!state.live) return;
@@ -559,30 +589,44 @@ document.addEventListener('keydown', e => {
   if (e.key === '[' || e.key === ']') { state.min = Math.min(1439, Math.max(0, state.min + (e.key === ']' ? 15 : -15))); state.live = false; render(); }
 });
 
-/* ---------- search (Nominatim) ---------- */
+/* ---------- CBD places: instant suggestions, with a street search limited to the CBD ---------- */
 const results = $('results');
+let found = [];
+function showResults(list, note) {
+  found = list;
+  results.innerHTML = (note ? `<li style="padding:8px 10px;font-size:13px;color:var(--muted)">${esc(note)}</li>` : '') +
+    list.map((p, i) => `<li><button type="button" data-i="${i}">${esc(p[0])}</button></li>`).join('');
+}
+function flyTo(p) {
+  results.innerHTML = ''; $('q').value = p[0];
+  map.flyTo({ center: [p[1], p[2]], zoom: 17.6, pitch: 50, speed: 1.4 });
+  setTimeout(() => setSpot({ lng: p[1], lat: p[2] }), 50);
+}
+results.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) flyTo(found[+b.dataset.i]); });
+$('q').addEventListener('focus', () => { if (!$('q').value.trim()) showResults(PLACES, 'Popular spots'); });
+$('q').addEventListener('input', () => {
+  const q = $('q').value.trim().toLowerCase();
+  showResults(q ? PLACES.filter(p => p[0].toLowerCase().includes(q)) : PLACES, q ? '' : 'Popular spots');
+});
 $('search').addEventListener('submit', async e => {
   e.preventDefault();
   const q = $('q').value.trim(); if (!q) return;
-  results.innerHTML = '<li style="padding:10px;font-size:14px">Searching…</li>';
+  const local = PLACES.filter(p => p[0].toLowerCase().includes(q.toLowerCase()));
+  if (local.length === 1) return flyTo(local[0]);
+  showResults(local, 'Searching the CBD…');
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': navigator.language || 'en' } });
-    const list = await r.json();
-    results.innerHTML = list.length
-      ? list.map((p, i) => `<li><button type="button" data-i="${i}">${esc(p.display_name)}</button></li>`).join('')
-      : '<li style="padding:10px;font-size:14px">No places found</li>';
-    results.querySelectorAll('button').forEach(b => b.onclick = () => {
-      const p = list[+b.dataset.i];
-      results.innerHTML = ''; $('q').value = p.display_name.split(',')[0];
-      map.flyTo({ center: [+p.lon, +p.lat], zoom: 17, pitch: 50, speed: 1.4 });
-    });
+    const vb = `${CAMERA[0][0]},${CAMERA[1][1]},${CAMERA[1][0]},${CAMERA[0][1]}`;
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&bounded=1&viewbox=${vb}&q=${encodeURIComponent(q)}`);
+    const list = (await r.json()).map(p => [p.display_name.split(',').slice(0, 2).join(','), +p.lon, +p.lat]);
+    const all = [...local, ...list];
+    showResults(all, all.length ? '' : 'Nothing found in the CBD');
   } catch (err) {
-    results.innerHTML = '<li style="padding:10px;font-size:14px">Search is unavailable right now</li>';
+    showResults(local, local.length ? '' : 'Search is unavailable right now');
   }
 });
 document.addEventListener('click', e => { if (!e.target.closest('.search')) results.innerHTML = ''; });
 
-addEventListener('resize', debounce(() => { drawShadows(); renderSpot(); }, 200));
+addEventListener('resize', debounce(renderSpot, 200));
 updateLabels(); drawDial();
 }
 </script>
